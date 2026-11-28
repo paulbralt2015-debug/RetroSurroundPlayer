@@ -1,4 +1,4 @@
-#include "FfmpegAudioDecoder.h"
+#include "FfmpegAudioDecoder.h"\n#include "DynamicRangeProcessor.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -28,6 +28,7 @@ bool fail(std::string* output, const std::string& message) {
 
 bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
                                     const PcmCallback& onPcm,
+                                    DynamicRangeProfile dynamicsProfile,
                                     std::string* errorMessage) {
     if (filePath.empty() || !onPcm)
         return fail(errorMessage, "Chemin de fichier ou callback PCM invalide.");
@@ -121,6 +122,8 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
     const int channels = outputLayout.nb_channels;
     const int sampleRate = codec->sample_rate;
     std::vector<float> pcm;
+    DynamicRangeProcessor dynamics;
+    dynamics.setProfile(dynamicsProfile);
 
     auto receiveFrames = [&]() -> bool {
         while (true) {
@@ -154,6 +157,12 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
                 return false;
             }
 
+            if (converted > 0) {
+                // DRC is applied only to decoded PCM. Encoded passthrough packets
+                // never enter this decoder callback or this processing stage.
+                dynamics.processFrame(pcm.data(), static_cast<std::size_t>(converted),
+                                      channels, static_cast<float>(sampleRate));
+            }
             if (converted > 0 &&
                 !onPcm(pcm.data(), static_cast<std::size_t>(converted), channels, sampleRate)) {
                 callbackStopped = true;
