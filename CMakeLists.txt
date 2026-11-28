@@ -15,6 +15,8 @@ add_executable(RetroSurroundPlayer
     src/MainWindow.cpp
     src/SurroundProcessor.h
     src/SurroundProcessor.cpp
+    src/DynamicRangeProcessor.h
+    src/DynamicRangeProcessor.cpp
 )
 target_link_libraries(RetroSurroundPlayer PRIVATE
     Qt6::Widgets
