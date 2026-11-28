@@ -3,6 +3,7 @@
 #include "PcmAudioDevice.h"
 #include "SurroundProcessor.h"
 #include "MatrixSurroundDecoder.h"
+#include "Ac3Passthrough.h"
 
 #include <QAudioDevice>
 #include <QAudioFormat>
@@ -61,6 +62,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     audioMode_->addItem("Pro Logic I — matrice mono", 2);
     audioMode_->addItem("Pro Logic II — matrice stéréo", 3);
     audioMode_->addItem("Multicanal natif", 4);
+    audioMode_->addItem("Dolby Digital AC-3 — passthrough", 5);
     audioMode_->setToolTip("Décodage matriciel expérimental compatible Lt/Rt ; non certifié Dolby.");
     controls->addWidget(audioMode_, 1);
 
@@ -140,6 +142,25 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
     if (resumeVideo)
         player_->pause();
     stopAudioPipeline();
+
+    if (audioMode_->currentData().toInt() == 5) {
+        stopRequested_.store(false);
+        passthroughActive_ = true;
+        audioThread_ = std::thread([this, path, startPositionMs] {
+            std::string error;
+            const bool ok = Ac3Passthrough::playFile(
+                path.toStdString(), startPositionMs, stopRequested_, &error);
+            if (!ok && !stopRequested_.load()) {
+                QMetaObject::invokeMethod(this, [this, message = QString::fromStdString(error)] {
+                    statusLabel_->setText("Passthrough AC-3 impossible : " + message);
+                }, Qt::QueuedConnection);
+            }
+        });
+        if (resumeVideo)
+            player_->play();
+        statusLabel_->setText("Passthrough AC-3 IEC 61937 — WASAPI exclusif (sans DRC).");
+        return;
+    }
 
     const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
     if (outputDevice.isNull()) {
@@ -259,6 +280,7 @@ void MainWindow::stopAudioPipeline() {
     if (audioThread_.joinable())
         audioThread_.join();
     pcmDevice_.reset();
+    passthroughActive_ = false;
 }
 
 void MainWindow::openFile() {
@@ -279,12 +301,16 @@ void MainWindow::openFile() {
 void MainWindow::togglePlayback() {
     if (player_->playbackState() == QMediaPlayer::PlayingState) {
         player_->pause();
-        if (audioSink_)
+        if (passthroughActive_)
+            stopAudioPipeline();
+        else if (audioSink_)
             audioSink_->suspend();
         playButton_->setText("Lire");
     } else {
         player_->play();
-        if (audioSink_)
+        if (audioMode_->currentData().toInt() == 5 && !currentFile_.isEmpty())
+            startAudioPipeline(currentFile_, player_->position(), false);
+        else if (audioSink_)
             audioSink_->resume();
         else if (!currentFile_.isEmpty())
             startAudioPipeline(currentFile_, player_->position(), false);
