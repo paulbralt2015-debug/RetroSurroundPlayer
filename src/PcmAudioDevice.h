@@ -18,6 +18,8 @@ public:
 protected:
     qint64 readData(char* data, qint64 maxSize) override;
     qint64 writeData(const char*, qint64) override;
+    qint64 bytesAvailable() const override;
+    bool isSequential() const override;
 
 private:
     QMutex mutex_;
