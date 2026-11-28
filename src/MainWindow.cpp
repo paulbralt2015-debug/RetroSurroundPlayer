@@ -2,6 +2,7 @@
 #include "FfmpegAudioDecoder.h"
 #include "PcmAudioDevice.h"
 #include "SurroundProcessor.h"
+#include "MatrixSurroundDecoder.h"
 
 #include <QAudioDevice>
 #include <QAudioFormat>
@@ -55,11 +56,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     controls->addWidget(new QLabel("Décodage :", central));
     audioMode_ = new QComboBox(central);
     audioMode_->addItem("Direct / Dolby Digital", static_cast<int>(SurroundMode::Direct));
-    audioMode_->addItem("Dolby Surround", static_cast<int>(SurroundMode::MatrixSurround));
-    audioMode_->addItem("Dolby Pro Logic I", static_cast<int>(SurroundMode::MatrixSurround));
-    audioMode_->addItem("Dolby Pro Logic II", static_cast<int>(SurroundMode::MatrixSurround));
-    audioMode_->addItem("Surround multicanal", static_cast<int>(SurroundMode::MatrixSurround));
-    audioMode_->setToolTip("Le décodage Dolby Pro Logic I/II n'est pas encore intégré.");
+    audioMode_->addItem("Surround matriciel", 1);
+    audioMode_->addItem("Pro Logic I — matrice mono", 2);
+    audioMode_->addItem("Pro Logic II — matrice stéréo", 3);
+    audioMode_->addItem("Multicanal natif", 4);
+    audioMode_->setToolTip("Décodage matriciel expérimental compatible Lt/Rt ; non certifié Dolby.");
     controls->addWidget(audioMode_, 1);
 
     controls->addWidget(new QLabel("Dynamique :", central));
@@ -171,15 +172,33 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
 
     stopRequested_.store(false);
     const auto profile = static_cast<DynamicRangeProfile>(dynamicsMode_->currentData().toInt());
+    const int selectedMode = audioMode_->currentData().toInt();
+    const bool matrixMode = selectedMode >= 1 && selectedMode <= 3 && outputChannels == 6;
+    const int decoderChannels = matrixMode ? 0 : outputChannels;
     PcmAudioDevice* const stream = pcmDevice_.get();
-    audioThread_ = std::thread([this, path, startPositionMs, profile, stream] {
+    audioThread_ = std::thread([this, path, startPositionMs, profile, stream,
+                                selectedMode, matrixMode, decoderChannels] {
         std::string error;
+        MatrixSurroundDecoder matrix;
+        if (matrixMode) {
+            const auto mode = selectedMode == 2 ? MatrixSurroundDecoder::Mode::ProLogicI :
+                              selectedMode == 3 ? MatrixSurroundDecoder::Mode::ProLogicII :
+                                                  MatrixSurroundDecoder::Mode::Surround;
+            matrix.setMode(mode, audioSampleRate_);
+        }
+        std::vector<float> matrixOutput;
         const bool decoded = FfmpegAudioDecoder::decodeFile(
             path.toStdString(),
-            [stream](const float* pcm, std::size_t frames, int channels, int) {
+            [stream, &matrix, &matrixOutput, matrixMode](const float* pcm,
+                    std::size_t frames, int channels, int sampleRate) {
+                if (matrixMode && channels == 2) {
+                    matrixOutput.resize(frames * 6U);
+                    matrix.process(pcm, frames, matrixOutput.data());
+                    return stream->writePcm(matrixOutput.data(), frames, 6);
+                }
                 return stream->writePcm(pcm, frames, channels);
             },
-            profile, audioSampleRate_, outputChannels, startPositionMs, &error);
+            profile, audioSampleRate_, decoderChannels, startPositionMs, &error);
         stream->finish();
 
         if (!decoded && !stopRequested_.load()) {
@@ -215,9 +234,10 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
         player_->play();
 
     const QString layoutName = outputChannels == 6 ? "PCM 5.1" : "PCM stéréo";
+    const QString modeName = matrixMode ? " — matrice surround" : "";
     statusLabel_->setText(paused
-        ? layoutName + " prêt — en pause."
-        : "Décodage FFmpeg — sortie Windows " + layoutName + " active.");
+        ? layoutName + modeName + " prêt — en pause."
+        : "Décodage FFmpeg — sortie Windows " + layoutName + modeName + " active.");
 }
 
 void MainWindow::stopAudioPipeline() {
