@@ -12,6 +12,7 @@ public:
     explicit PcmAudioDevice(QObject* parent = nullptr);
     bool start();
     bool writePcm(const float* samples, std::size_t frames, int channels);
+    void setChannelCount(int channels);
     void cancel();
     void finish();
     bool waitForBufferedData(std::size_t minimumBytes, unsigned long timeoutMs);
@@ -33,4 +34,5 @@ private:
     std::size_t used_ = 0;
     bool cancelled_ = false;
     bool finished_ = false;
+    int channelCount_ = 2;
 };
