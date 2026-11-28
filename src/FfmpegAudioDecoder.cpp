@@ -29,9 +29,13 @@ bool fail(std::string* output, const std::string& message) {
 bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
                                     const PcmCallback& onPcm,
                                     DynamicRangeProfile dynamicsProfile,
+                                    int outputSampleRate,
+                                    int outputChannels,
+                                    std::int64_t startPositionMs,
                                     std::string* errorMessage) {
-    if (filePath.empty() || !onPcm)
-        return fail(errorMessage, "Chemin de fichier ou callback PCM invalide.");
+    if (filePath.empty() || !onPcm || outputSampleRate <= 0 ||
+        outputChannels <= 0 || outputChannels > 8 || startPositionMs < 0)
+        return fail(errorMessage, "Paramètres de décodage audio invalides.");
 
     AVFormatContext* format = nullptr;
     AVCodecContext* codec = nullptr;
@@ -95,7 +99,8 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
     if (codec->ch_layout.nb_channels <= 0) {
         av_channel_layout_default(&codec->ch_layout, 2);
     }
-    result = av_channel_layout_copy(&outputLayout, &codec->ch_layout);
+    av_channel_layout_default(&outputLayout, outputChannels);
+    result = 0;
     if (result < 0) {
         cleanup();
         return fail(errorMessage, "Disposition des canaux audio invalide.");
@@ -103,7 +108,7 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
     outputLayoutInitialized = true;
 
     result = swr_alloc_set_opts2(&resampler,
-                                 &outputLayout, AV_SAMPLE_FMT_FLT, codec->sample_rate,
+                                 &outputLayout, AV_SAMPLE_FMT_FLT, outputSampleRate,
                                  &codec->ch_layout, codec->sample_fmt, codec->sample_rate,
                                  0, nullptr);
     if (result < 0 || !resampler || (result = swr_init(resampler)) < 0) {
@@ -120,7 +125,19 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
     }
 
     const int channels = outputLayout.nb_channels;
-    const int sampleRate = codec->sample_rate;
+    const int sampleRate = outputSampleRate;
+
+    if (startPositionMs > 0) {
+        const std::int64_t timestamp = av_rescale_q(
+            startPositionMs, AVRational{1, 1000}, stream->time_base);
+        result = av_seek_frame(format, streamIndex, timestamp, AVSEEK_FLAG_BACKWARD);
+        if (result < 0) {
+            const auto message = "Positionnement de la piste audio impossible : " + ffmpegError(result);
+            cleanup();
+            return fail(errorMessage, message);
+        }
+        avcodec_flush_buffers(codec);
+    }
     std::vector<float> pcm;
     DynamicRangeProcessor dynamics;
     dynamics.setProfile(dynamicsProfile);
