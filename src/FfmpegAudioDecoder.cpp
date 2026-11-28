@@ -92,7 +92,7 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
     }
 
     if (codec->ch_layout.nb_channels <= 0) {
-        av_channel_layout_default(&codec->ch_layout, std::max(1, codec->ch_layout.nb_channels));
+        av_channel_layout_default(&codec->ch_layout, 2);
     }
     result = av_channel_layout_copy(&outputLayout, &codec->ch_layout);
     if (result < 0) {
