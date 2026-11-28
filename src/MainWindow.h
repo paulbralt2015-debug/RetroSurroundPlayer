@@ -52,4 +52,5 @@ private:
     QComboBox* dynamicsMode_ = nullptr;
     QString currentFile_;
     bool userSeeking_ = false;
+    bool passthroughActive_ = false;
 };
