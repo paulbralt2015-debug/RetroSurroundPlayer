@@ -8,7 +8,13 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets)
-find_package(FFMPEG REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
+    libavcodec
+    libavformat
+    libavutil
+    libswresample
+)
 
 add_executable(RetroSurroundPlayer
     src/main.cpp
@@ -28,13 +34,11 @@ add_executable(RetroSurroundPlayer
     src/FfmpegAudioDecoder.cpp
 )
 
-target_include_directories(RetroSurroundPlayer PRIVATE ${FFMPEG_INCLUDE_DIRS})
-target_link_directories(RetroSurroundPlayer PRIVATE ${FFMPEG_LIBRARY_DIRS})
 target_link_libraries(RetroSurroundPlayer PRIVATE
     Qt6::Widgets
     Qt6::Multimedia
     Qt6::MultimediaWidgets
-    ${FFMPEG_LIBRARIES}
+    PkgConfig::FFMPEG
 )
 
 # FFmpeg decodes compressed audio to float PCM; a buffered PCM stream feeds
