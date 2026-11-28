@@ -106,6 +106,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (audioSink_)
             audioSink_->setVolume(static_cast<float>(value) / 100.0f);
     });
+    connect(audioMode_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (currentFile_.isEmpty() || player_->source().isEmpty())
+            return;
+        const bool paused = player_->playbackState() != QMediaPlayer::PlayingState;
+        startAudioPipeline(currentFile_, player_->position(), paused);
+    });
     connect(dynamicsMode_, &QComboBox::currentIndexChanged, this, [this](int) {
         if (currentFile_.isEmpty() || player_->source().isEmpty())
             return;
@@ -215,7 +221,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
         2000U);
 
     audioSink_ = new QAudioSink(outputDevice, format, this);
-    audioSink_->setBufferSize(audioSampleRate_ * 2 * 2 / 5);
+    audioSink_->setBufferSize(audioSampleRate_ * format.bytesPerFrame() / 5);
     audioSink_->setVolume(static_cast<float>(volume_->value()) / 100.0f);
     audioSink_->start(pcmDevice_.get());
     if (audioSink_->error() != QAudio::NoError) {
