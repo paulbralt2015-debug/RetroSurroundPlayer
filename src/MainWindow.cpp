@@ -16,7 +16,7 @@
 #include <QUrl>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
-    setWindowTitle("RetroSurround Player 0.1");
+    setWindowTitle("RetroSurround Player 0.2");
     resize(980, 620);
 
     auto* central = new QWidget(this);
@@ -42,13 +42,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     controls->addWidget(stopButton);
 
     controls->addSpacing(12);
-    controls->addWidget(new QLabel("Audio :", central));
+    controls->addWidget(new QLabel("Décodage :", central));
     audioMode_ = new QComboBox(central);
-    audioMode_->addItem("Direct (sans traitement)", static_cast<int>(SurroundMode::Direct));
-    audioMode_->addItem("Surround virtuel (expérimental)", static_cast<int>(SurroundMode::StereoWidening));
-    audioMode_->addItem("Matrice Dolby Surround (expérimental)", static_cast<int>(SurroundMode::MatrixSurround));
-    audioMode_->setToolTip("Prototype d'interface : le DSP n'est pas encore raccordé au flux audio.");
+    audioMode_->addItem("Direct / Dolby Digital", static_cast<int>(SurroundMode::Direct));
+    audioMode_->addItem("Dolby Surround", static_cast<int>(SurroundMode::MatrixSurround));
+    audioMode_->addItem("Dolby Pro Logic I", static_cast<int>(SurroundMode::MatrixSurround));
+    audioMode_->addItem("Dolby Pro Logic II", static_cast<int>(SurroundMode::MatrixSurround));
+    audioMode_->addItem("Surround multicanal", static_cast<int>(SurroundMode::MatrixSurround));
+    audioMode_->setToolTip("Les modes matriciels restent expérimentaux : aucun décodeur Dolby certifié n'est intégré.");
     controls->addWidget(audioMode_, 1);
+
+    controls->addWidget(new QLabel("Dynamique :", central));
+    dynamicsMode_ = new QComboBox(central);
+    dynamicsMode_->addItem("Complète — calme", 0);
+    dynamicsMode_->addItem("Compressée — normal", 1);
+    dynamicsMode_->addItem("Renforcée — bruyant", 2);
+    dynamicsMode_->setToolTip("Profils DRC préparés pour le traitement PCM après décodage. Pas appliqués au flux Qt Multimedia actuel.");
+    controls->addWidget(dynamicsMode_, 1);
 
     controls->addWidget(new QLabel("Volume :", central));
     volume_ = new QSlider(Qt::Horizontal, central);
@@ -58,7 +68,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     controls->addWidget(volume_);
     root->addLayout(controls);
 
-    statusLabel_ = new QLabel("Prêt — ouvrez un fichier vidéo.", central);
+    statusLabel_ = new QLabel("Prêt — DRC disponible dans l'interface ; raccordement PCM requis.", central);
     statusLabel_->setStyleSheet("color: #333; padding: 3px;");
     root->addWidget(statusLabel_);
 
@@ -89,7 +99,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             statusLabel_->setText("Erreur de lecture : " + error);
         });
 
-    // Classic desktop-player styling.
     setStyleSheet(
         "QMainWindow { background: #d6d6d6; }"
         "QPushButton, QComboBox { padding: 4px 8px; }"
@@ -138,9 +147,5 @@ void MainWindow::seek(int value) {
 }
 
 void MainWindow::updateStatus() {
-    if (player_->playbackState() == QMediaPlayer::PlayingState) {
-        playButton_->setText("Pause");
-    } else {
-        playButton_->setText("Lire");
-    }
+    playButton_->setText(player_->playbackState() == QMediaPlayer::PlayingState ? "Pause" : "Lire");
 }
