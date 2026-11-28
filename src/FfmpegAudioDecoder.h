@@ -2,7 +2,8 @@
 
 #include "DynamicRangeProcessor.h"
 
-#include <cstddef>\n#include <cstdint>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 
