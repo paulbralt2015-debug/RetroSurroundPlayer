@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RetroSurroundPlayer VERSION 0.1.0 LANGUAGES CXX)
+project(RetroSurroundPlayer VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,6 +8,7 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia MultimediaWidgets)
+find_package(FFMPEG REQUIRED)
 
 add_executable(RetroSurroundPlayer
     src/main.cpp
@@ -17,13 +18,19 @@ add_executable(RetroSurroundPlayer
     src/SurroundProcessor.cpp
     src/DynamicRangeProcessor.h
     src/DynamicRangeProcessor.cpp
+    src/FfmpegAudioDecoder.h
+    src/FfmpegAudioDecoder.cpp
 )
+
+target_include_directories(RetroSurroundPlayer PRIVATE ${FFMPEG_INCLUDE_DIRS})
+target_link_directories(RetroSurroundPlayer PRIVATE ${FFMPEG_LIBRARY_DIRS})
 target_link_libraries(RetroSurroundPlayer PRIVATE
     Qt6::Widgets
     Qt6::Multimedia
     Qt6::MultimediaWidgets
+    ${FFMPEG_LIBRARIES}
 )
 
-# Prototype note:
-# Qt Multimedia handles playback. The DSP class is an initial matrix-surround
-# experiment, not a licensed or certified Dolby Pro Logic II decoder.
+# FFmpeg decodes compressed audio to interleaved float PCM. The playback
+# callback/output-device connection is the next integration stage.
+# Matrix surround processing remains experimental and is not Dolby-certified.
