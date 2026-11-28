@@ -14,6 +14,8 @@ add_executable(RetroSurroundPlayer
     src/main.cpp
     src/MainWindow.h
     src/MainWindow.cpp
+    src/Ac3Passthrough.h
+    src/Ac3Passthrough.cpp
     src/PcmAudioDevice.h
     src/PcmAudioDevice.cpp
     src/SurroundProcessor.h
@@ -38,3 +40,7 @@ target_link_libraries(RetroSurroundPlayer PRIVATE
 # FFmpeg decodes compressed audio to float PCM; a buffered PCM stream feeds
 # Qt's Windows audio output. Matrix surround remains experimental.
 # Matrix surround processing remains experimental and is not Dolby-certified.
+
+if(WIN32)
+    target_link_libraries(RetroSurroundPlayer PRIVATE ole32 uuid)
+endif()
