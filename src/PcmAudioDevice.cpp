@@ -54,7 +54,6 @@ bool PcmAudioDevice::writePcm(const float* samples, std::size_t frames, int chan
 
     lock.unlock();
     dataAvailable_.wakeAll();
-    lock.unlock();
     emit readyRead();
     return offset == sampleCount;
 }
