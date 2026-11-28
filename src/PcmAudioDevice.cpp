@@ -15,7 +15,7 @@ PcmAudioDevice::PcmAudioDevice(QObject* parent)
     : QIODevice(parent), buffer_(BufferCapacity) {}
 
 bool PcmAudioDevice::start() {
-    reset();
+    resetBuffer();
     return open(QIODevice::ReadOnly);
 }
 
@@ -84,7 +84,7 @@ bool PcmAudioDevice::waitForBufferedData(std::size_t minimumBytes, unsigned long
     return used_ >= minimumBytes || finished_;
 }
 
-void PcmAudioDevice::reset() {
+void PcmAudioDevice::resetBuffer() {
     QMutexLocker lock(&mutex_);
     cancelled_ = false;
     finished_ = false;
