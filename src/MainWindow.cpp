@@ -136,6 +136,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
     const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
     if (outputDevice.isNull()) {
         statusLabel_->setText("Aucune sortie audio Windows disponible.");
+        if (resumeVideo) player_->play();
         return;
     }
 
@@ -147,6 +148,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
         format.setSampleRate(48000);
         if (!outputDevice.isFormatSupported(format)) {
             statusLabel_->setText("La sortie audio ne prend pas en charge le PCM 16 bits stéréo.");
+            if (resumeVideo) player_->play();
             return;
         }
     }
@@ -156,6 +158,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
     if (!pcmDevice_->start()) {
         pcmDevice_.reset();
         statusLabel_->setText("Impossible d'initialiser le tampon audio PCM.");
+        if (resumeVideo) player_->play();
         return;
     }
 
@@ -196,6 +199,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
         if (audioThread_.joinable())
             audioThread_.join();
         pcmDevice_.reset();
+        if (resumeVideo) player_->play();
         return;
     }
     if (paused)
