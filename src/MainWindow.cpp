@@ -59,8 +59,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     audioMode_ = new QComboBox(central);
     audioMode_->addItem("Direct / Dolby Digital", static_cast<int>(SurroundMode::Direct));
     audioMode_->addItem("Surround matriciel", 1);
-    audioMode_->addItem("Pro Logic I — matrice mono", 2);
-    audioMode_->addItem("Pro Logic II — matrice stéréo", 3);
+    audioMode_->addItem("Matrice Lt/Rt — surround mono (PL-I style)", 2);
+    audioMode_->addItem("Matrice Lt/Rt — surround stéréo (PL-II style)", 3);
     audioMode_->addItem("Multicanal natif", 4);
     audioMode_->addItem("Dolby Digital AC-3 — passthrough", 5);
     audioMode_->setToolTip("Décodage matriciel expérimental compatible Lt/Rt ; non certifié Dolby.");
