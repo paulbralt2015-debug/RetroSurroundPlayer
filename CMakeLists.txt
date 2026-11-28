@@ -18,6 +18,8 @@ add_executable(RetroSurroundPlayer
     src/PcmAudioDevice.cpp
     src/SurroundProcessor.h
     src/SurroundProcessor.cpp
+    src/MatrixSurroundDecoder.h
+    src/MatrixSurroundDecoder.cpp
     src/DynamicRangeProcessor.h
     src/DynamicRangeProcessor.cpp
     src/FfmpegAudioDecoder.h
