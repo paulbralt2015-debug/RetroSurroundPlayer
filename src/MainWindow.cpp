@@ -128,6 +128,9 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs, bool paused) {
+    const bool resumeVideo = player_->playbackState() == QMediaPlayer::PlayingState && !paused;
+    if (resumeVideo)
+        player_->pause();
     stopAudioPipeline();
 
     const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
@@ -156,20 +159,6 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
         return;
     }
 
-    audioSink_ = new QAudioSink(outputDevice, format, this);
-    audioSink_->setBufferSize(audioSampleRate_ * 2 * 2 / 5);
-    audioSink_->setVolume(static_cast<float>(volume_->value()) / 100.0f);
-    audioSink_->start(pcmDevice_.get());
-    if (audioSink_->error() != QAudio::NoError) {
-        statusLabel_->setText("Impossible de démarrer la sortie audio Windows.");
-        delete audioSink_;
-        audioSink_ = nullptr;
-        pcmDevice_.reset();
-        return;
-    }
-    if (paused)
-        audioSink_->suspend();
-
     stopRequested_.store(false);
     const auto profile = static_cast<DynamicRangeProfile>(dynamicsMode_->currentData().toInt());
     PcmAudioDevice* const stream = pcmDevice_.get();
@@ -181,6 +170,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
                 return stream->writePcm(pcm, frames, channels);
             },
             profile, audioSampleRate_, 2, startPositionMs, &error);
+        stream->finish();
 
         if (!decoded && !stopRequested_.load()) {
             QMetaObject::invokeMethod(this, [this, message = QString::fromStdString(error)] {
@@ -188,6 +178,30 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
             }, Qt::QueuedConnection);
         }
     });
+
+    // Wait briefly for decoded PCM so the audio device does not start in silence.
+    pcmDevice_->waitForBufferedData(
+        static_cast<std::size_t>(audioSampleRate_) * 2U * sizeof(std::int16_t) / 10U,
+        2000U);
+
+    audioSink_ = new QAudioSink(outputDevice, format, this);
+    audioSink_->setBufferSize(audioSampleRate_ * 2 * 2 / 5);
+    audioSink_->setVolume(static_cast<float>(volume_->value()) / 100.0f);
+    audioSink_->start(pcmDevice_.get());
+    if (audioSink_->error() != QAudio::NoError) {
+        statusLabel_->setText("Impossible de démarrer la sortie audio Windows.");
+        delete audioSink_;
+        audioSink_ = nullptr;
+        pcmDevice_->cancel();
+        if (audioThread_.joinable())
+            audioThread_.join();
+        pcmDevice_.reset();
+        return;
+    }
+    if (paused)
+        audioSink_->suspend();
+    if (resumeVideo)
+        player_->play();
 
     statusLabel_->setText(paused
         ? "Audio PCM prêt — en pause."
@@ -218,8 +232,8 @@ void MainWindow::openFile() {
     stopAudioPipeline();
     currentFile_ = path;
     player_->setSource(QUrl::fromLocalFile(path));
-    player_->play();
     startAudioPipeline(path, 0, false);
+    player_->play();
     playButton_->setText("Pause");
 }
 
@@ -256,9 +270,13 @@ void MainWindow::updateDuration(qint64 duration) {
 
 void MainWindow::seek(int value) {
     const bool paused = player_->playbackState() != QMediaPlayer::PlayingState;
+    if (!paused)
+        player_->pause();
     player_->setPosition(static_cast<qint64>(value));
     if (!currentFile_.isEmpty())
         startAudioPipeline(currentFile_, static_cast<qint64>(value), paused);
+    if (!paused)
+        player_->play();
 }
 
 void MainWindow::updateStatus() {
