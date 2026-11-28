@@ -33,5 +33,6 @@ private:
     QPushButton* playButton_ = nullptr;
     QLabel* statusLabel_ = nullptr;
     QComboBox* audioMode_ = nullptr;
+    QComboBox* dynamicsMode_ = nullptr;
     bool userSeeking_ = false;
 };
