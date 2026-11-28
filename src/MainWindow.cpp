@@ -144,6 +144,10 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
     stopAudioPipeline();
 
     if (audioMode_->currentData().toInt() == 5) {
+        if (paused) {
+            statusLabel_->setText("Passthrough AC-3 sélectionné — en attente de lecture.");
+            return;
+        }
         stopRequested_.store(false);
         passthroughActive_ = true;
         audioThread_ = std::thread([this, path, startPositionMs] {
