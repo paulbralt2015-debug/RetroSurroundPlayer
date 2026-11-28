@@ -13,6 +13,8 @@ public:
     bool start();
     bool writePcm(const float* samples, std::size_t frames, int channels);
     void cancel();
+    void finish();
+    bool waitForBufferedData(std::size_t minimumBytes, unsigned long timeoutMs);
     void reset();
 
 protected:
@@ -24,9 +26,11 @@ protected:
 private:
     QMutex mutex_;
     QWaitCondition spaceAvailable_;
+    QWaitCondition dataAvailable_;
     std::vector<char> buffer_;
     std::size_t readPos_ = 0;
     std::size_t writePos_ = 0;
     std::size_t used_ = 0;
     bool cancelled_ = false;
+    bool finished_ = false;
 };
