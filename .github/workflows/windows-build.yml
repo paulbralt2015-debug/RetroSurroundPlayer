@@ -8,10 +8,18 @@ on:
 jobs:
   build:
     runs-on: windows-2022
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows-static
 
     steps:
       - name: Download project source
         uses: actions/checkout@v5
+
+      - name: Install vcpkg dependencies
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgJsonGlob: '**/vcpkg.json'
+          runVcpkgInstall: true
 
       - name: Install Qt 6
         uses: jurplel/install-qt-action@v4
@@ -23,7 +31,9 @@ jobs:
           modules: qtmultimedia
 
       - name: Configure project
-        run: cmake -S . -B build
+        shell: pwsh
+        run: |
+          cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
 
       - name: Compile application
         run: cmake --build build --config Release --parallel
