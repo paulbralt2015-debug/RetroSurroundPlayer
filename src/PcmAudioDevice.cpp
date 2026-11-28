@@ -53,6 +53,8 @@ bool PcmAudioDevice::writePcm(const float* samples, std::size_t frames, int chan
     }
 
     lock.unlock();
+    dataAvailable_.wakeAll();
+    lock.unlock();
     emit readyRead();
     return offset == sampleCount;
 }
@@ -61,11 +63,26 @@ void PcmAudioDevice::cancel() {
     QMutexLocker lock(&mutex_);
     cancelled_ = true;
     spaceAvailable_.wakeAll();
+    dataAvailable_.wakeAll();
+}
+
+void PcmAudioDevice::finish() {
+    QMutexLocker lock(&mutex_);
+    finished_ = true;
+    dataAvailable_.wakeAll();
+}
+
+bool PcmAudioDevice::waitForBufferedData(std::size_t minimumBytes, unsigned long timeoutMs) {
+    QMutexLocker lock(&mutex_);
+    if (used_ < minimumBytes && !finished_ && !cancelled_)
+        dataAvailable_.wait(&mutex_, timeoutMs);
+    return used_ >= minimumBytes || finished_;
 }
 
 void PcmAudioDevice::reset() {
     QMutexLocker lock(&mutex_);
     cancelled_ = false;
+    finished_ = false;
     readPos_ = writePos_ = used_ = 0;
 }
 
