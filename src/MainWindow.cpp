@@ -142,19 +142,26 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
 
     QAudioFormat format;
     format.setSampleRate(outputDevice.preferredFormat().sampleRate());
-    format.setChannelCount(2);
     format.setSampleFormat(QAudioFormat::Int16);
+
+    // Prefer native 5.1 PCM when the selected Windows endpoint exposes it.
+    format.setChannelConfig(QAudioFormat::ChannelConfigSurround5Dot1);
     if (!outputDevice.isFormatSupported(format)) {
         format.setSampleRate(48000);
         if (!outputDevice.isFormatSupported(format)) {
-            statusLabel_->setText("La sortie audio ne prend pas en charge le PCM 16 bits stéréo.");
-            if (resumeVideo) player_->play();
-            return;
+            format.setChannelConfig(QAudioFormat::ChannelConfigStereo);
+            if (!outputDevice.isFormatSupported(format)) {
+                statusLabel_->setText("La sortie Windows ne prend en charge ni le PCM 5.1 ni le stéréo 16 bits.");
+                if (resumeVideo) player_->play();
+                return;
+            }
         }
     }
+    const int outputChannels = format.channelCount();
     audioSampleRate_ = format.sampleRate();
 
     pcmDevice_ = std::make_unique<PcmAudioDevice>();
+    pcmDevice_->setChannelCount(outputChannels);
     if (!pcmDevice_->start()) {
         pcmDevice_.reset();
         statusLabel_->setText("Impossible d'initialiser le tampon audio PCM.");
@@ -172,7 +179,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
             [stream](const float* pcm, std::size_t frames, int channels, int) {
                 return stream->writePcm(pcm, frames, channels);
             },
-            profile, audioSampleRate_, 2, startPositionMs, &error);
+            profile, audioSampleRate_, outputChannels, startPositionMs, &error);
         stream->finish();
 
         if (!decoded && !stopRequested_.load()) {
@@ -184,7 +191,7 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
 
     // Wait briefly for decoded PCM so the audio device does not start in silence.
     pcmDevice_->waitForBufferedData(
-        static_cast<std::size_t>(audioSampleRate_) * 2U * sizeof(std::int16_t) / 10U,
+        static_cast<std::size_t>(audioSampleRate_) * static_cast<std::size_t>(outputChannels) * sizeof(std::int16_t) / 10U,
         2000U);
 
     audioSink_ = new QAudioSink(outputDevice, format, this);
@@ -207,9 +214,10 @@ void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs,
     if (resumeVideo)
         player_->play();
 
+    const QString layoutName = outputChannels == 6 ? "PCM 5.1" : "PCM stéréo";
     statusLabel_->setText(paused
-        ? "Audio PCM prêt — en pause."
-        : "Décodage FFmpeg PCM — sortie audio Windows active.");
+        ? layoutName + " prêt — en pause."
+        : "Décodage FFmpeg — sortie Windows " + layoutName + " active.");
 }
 
 void MainWindow::stopAudioPipeline() {
