@@ -15,5 +15,8 @@ public:
     static bool decodeFile(const std::string& filePath,
                            const PcmCallback& onPcm,
                            DynamicRangeProfile dynamicsProfile = DynamicRangeProfile::Full,
+                           int outputSampleRate = 48000,
+                           int outputChannels = 2,
+                           qint64 startPositionMs = 0,
                            std::string* errorMessage = nullptr);
 };
