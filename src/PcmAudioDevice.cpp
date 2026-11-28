@@ -1,0 +1,104 @@
+#include "PcmAudioDevice.h"
+
+#include <QMutexLocker>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+namespace {
+constexpr std::size_t BufferCapacity = 2U * 1024U * 1024U;
+}
+
+PcmAudioDevice::PcmAudioDevice(QObject* parent)
+    : QIODevice(parent), buffer_(BufferCapacity) {}
+
+bool PcmAudioDevice::start() {
+    reset();
+    return open(QIODevice::ReadOnly);
+}
+
+bool PcmAudioDevice::writePcm(const float* samples, std::size_t frames, int channels) {
+    if (!samples || channels != 2)
+        return false;
+
+    const std::size_t sampleCount = frames * 2U;
+    std::size_t offset = 0;
+    QMutexLocker lock(&mutex_);
+
+    while (offset < sampleCount && !cancelled_) {
+        while (used_ == buffer_.size() && !cancelled_)
+            spaceAvailable_.wait(&mutex_);
+        if (cancelled_)
+            return false;
+
+        const std::size_t freeBytes = buffer_.size() - used_;
+        const std::size_t writableSamples = std::min(
+            sampleCount - offset, freeBytes / sizeof(std::int16_t));
+        if (writableSamples == 0)
+            continue;
+
+        for (std::size_t i = 0; i < writableSamples; ++i) {
+            const float value = std::clamp(samples[offset + i], -1.0f, 1.0f);
+            const auto pcm = static_cast<std::int16_t>(
+                std::lrint(value * (value < 0.0f ? 32768.0f : 32767.0f)));
+            const auto* bytes = reinterpret_cast<const char*>(&pcm);
+            buffer_[writePos_] = bytes[0];
+            buffer_[(writePos_ + 1U) % buffer_.size()] = bytes[1];
+            writePos_ = (writePos_ + sizeof(pcm)) % buffer_.size();
+            used_ += sizeof(pcm);
+        }
+        offset += writableSamples;
+    }
+
+    lock.unlock();
+    emit readyRead();
+    return offset == sampleCount;
+}
+
+void PcmAudioDevice::cancel() {
+    QMutexLocker lock(&mutex_);
+    cancelled_ = true;
+    spaceAvailable_.wakeAll();
+}
+
+void PcmAudioDevice::reset() {
+    QMutexLocker lock(&mutex_);
+    cancelled_ = false;
+    readPos_ = writePos_ = used_ = 0;
+}
+
+qint64 PcmAudioDevice::readData(char* data, qint64 maxSize) {
+    if (!data || maxSize <= 0)
+        return 0;
+
+    QMutexLocker lock(&mutex_);
+    const std::size_t requested = static_cast<std::size_t>(maxSize);
+    const std::size_t readable = std::min(used_, requested);
+    const std::size_t firstPart = std::min(readable, buffer_.size() - readPos_);
+    std::copy_n(buffer_.data() + readPos_, firstPart, data);
+    const std::size_t secondPart = readable - firstPart;
+    if (secondPart > 0)
+        std::copy_n(buffer_.data(), secondPart, data + firstPart);
+
+    readPos_ = (readPos_ + readable) % buffer_.size();
+    used_ -= readable;
+    if (readable > 0)
+        spaceAvailable_.wakeOne();
+    return static_cast<qint64>(readable);
+}
+
+qint64 PcmAudioDevice::writeData(const char*, qint64) {
+    return -1;
+}
+
+qint64 PcmAudioDevice::bytesAvailable() const {
+    auto* self = const_cast<PcmAudioDevice*>(this);
+    QMutexLocker lock(&self->mutex_);
+    return static_cast<qint64>(self->used_) + QIODevice::bytesAvailable();
+}
+
+bool PcmAudioDevice::isSequential() const {
+    return true;
+}
