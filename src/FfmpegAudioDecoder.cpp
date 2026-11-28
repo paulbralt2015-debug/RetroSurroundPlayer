@@ -1,4 +1,5 @@
-#include "FfmpegAudioDecoder.h"\n#include "DynamicRangeProcessor.h"
+#include "FfmpegAudioDecoder.h"
+#include "DynamicRangeProcessor.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
