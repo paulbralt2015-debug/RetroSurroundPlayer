@@ -1,11 +1,17 @@
 #include "MainWindow.h"
+#include "FfmpegAudioDecoder.h"
+#include "PcmAudioDevice.h"
 #include "SurroundProcessor.h"
 
+#include <QAudioDevice>
+#include <QAudioFormat>
 #include <QAudioOutput>
+#include <QAudioSink>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMediaDevices>
 #include <QMediaPlayer>
 #include <QPushButton>
 #include <QSlider>
@@ -14,9 +20,13 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QUrl>
+#include <QMetaObject>
+
+#include <string>
+#include <utility>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
-    setWindowTitle("RetroSurround Player 0.2");
+    setWindowTitle("RetroSurround Player 0.3");
     resize(980, 620);
 
     auto* central = new QWidget(this);
@@ -49,7 +59,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     audioMode_->addItem("Dolby Pro Logic I", static_cast<int>(SurroundMode::MatrixSurround));
     audioMode_->addItem("Dolby Pro Logic II", static_cast<int>(SurroundMode::MatrixSurround));
     audioMode_->addItem("Surround multicanal", static_cast<int>(SurroundMode::MatrixSurround));
-    audioMode_->setToolTip("Les modes matriciels restent expérimentaux : aucun décodeur Dolby certifié n'est intégré.");
+    audioMode_->setToolTip("Le décodage Dolby Pro Logic I/II n'est pas encore intégré.");
     controls->addWidget(audioMode_, 1);
 
     controls->addWidget(new QLabel("Dynamique :", central));
@@ -57,7 +67,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     dynamicsMode_->addItem("Complète — calme", 0);
     dynamicsMode_->addItem("Compressée — normal", 1);
     dynamicsMode_->addItem("Renforcée — bruyant", 2);
-    dynamicsMode_->setToolTip("Profils DRC préparés pour le traitement PCM après décodage. Pas appliqués au flux Qt Multimedia actuel.");
+    dynamicsMode_->setToolTip("Traitement DRC appliqué au PCM décodé avant la sortie audio.");
     controls->addWidget(dynamicsMode_, 1);
 
     controls->addWidget(new QLabel("Volume :", central));
@@ -68,17 +78,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     controls->addWidget(volume_);
     root->addLayout(controls);
 
-    statusLabel_ = new QLabel("Prêt — DRC disponible dans l'interface ; raccordement PCM requis.", central);
+    statusLabel_ = new QLabel("Prêt — sortie audio PCM FFmpeg.", central);
     statusLabel_->setStyleSheet("color: #333; padding: 3px;");
     root->addWidget(statusLabel_);
-
     setCentralWidget(central);
 
     player_ = new QMediaPlayer(this);
     audioOutput_ = new QAudioOutput(this);
     player_->setAudioOutput(audioOutput_);
     player_->setVideoOutput(videoWidget_);
-    audioOutput_->setVolume(0.70f);
+    audioOutput_->setMuted(true);
 
     connect(openButton, &QPushButton::clicked, this, &MainWindow::openFile);
     connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
@@ -92,11 +101,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         seek(timeline_->value());
     });
     connect(volume_, &QSlider::valueChanged, this, [this](int value) {
-        audioOutput_->setVolume(static_cast<float>(value) / 100.0f);
+        if (audioSink_)
+            audioSink_->setVolume(static_cast<float>(value) / 100.0f);
+    });
+    connect(dynamicsMode_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (currentFile_.isEmpty() || player_->source().isEmpty())
+            return;
+        const bool paused = player_->playbackState() != QMediaPlayer::PlayingState;
+        startAudioPipeline(currentFile_, player_->position(), paused);
     });
     connect(player_, &QMediaPlayer::errorOccurred, this,
         [this](QMediaPlayer::Error, const QString& error) {
-            statusLabel_->setText("Erreur de lecture : " + error);
+            statusLabel_->setText("Erreur vidéo : " + error);
         });
 
     setStyleSheet(
@@ -107,35 +123,131 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     );
 }
 
+MainWindow::~MainWindow() {
+    stopAudioPipeline();
+}
+
+void MainWindow::startAudioPipeline(const QString& path, qint64 startPositionMs, bool paused) {
+    stopAudioPipeline();
+
+    const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
+    if (outputDevice.isNull()) {
+        statusLabel_->setText("Aucune sortie audio Windows disponible.");
+        return;
+    }
+
+    QAudioFormat format;
+    format.setSampleRate(outputDevice.preferredFormat().sampleRate());
+    format.setChannelCount(2);
+    format.setSampleFormat(QAudioFormat::Int16);
+    if (!outputDevice.isFormatSupported(format)) {
+        format.setSampleRate(48000);
+        if (!outputDevice.isFormatSupported(format)) {
+            statusLabel_->setText("La sortie audio ne prend pas en charge le PCM 16 bits stéréo.");
+            return;
+        }
+    }
+    audioSampleRate_ = format.sampleRate();
+
+    pcmDevice_ = std::make_unique<PcmAudioDevice>();
+    if (!pcmDevice_->start()) {
+        pcmDevice_.reset();
+        statusLabel_->setText("Impossible d'initialiser le tampon audio PCM.");
+        return;
+    }
+
+    audioSink_ = new QAudioSink(outputDevice, format, this);
+    audioSink_->setBufferSize(audioSampleRate_ * 2 * 2 / 5);
+    audioSink_->setVolume(static_cast<float>(volume_->value()) / 100.0f);
+    audioSink_->start(pcmDevice_.get());
+    if (audioSink_->error() != QAudio::NoError) {
+        statusLabel_->setText("Impossible de démarrer la sortie audio Windows.");
+        delete audioSink_;
+        audioSink_ = nullptr;
+        pcmDevice_.reset();
+        return;
+    }
+    if (paused)
+        audioSink_->suspend();
+
+    stopRequested_.store(false);
+    const auto profile = static_cast<DynamicRangeProfile>(dynamicsMode_->currentData().toInt());
+    PcmAudioDevice* const stream = pcmDevice_.get();
+    audioThread_ = std::thread([this, path, startPositionMs, profile, stream] {
+        std::string error;
+        const bool decoded = FfmpegAudioDecoder::decodeFile(
+            path.toStdString(),
+            [stream](const float* pcm, std::size_t frames, int channels, int) {
+                return stream->writePcm(pcm, frames, channels);
+            },
+            profile, audioSampleRate_, 2, startPositionMs, &error);
+
+        if (!decoded && !stopRequested_.load()) {
+            QMetaObject::invokeMethod(this, [this, message = QString::fromStdString(error)] {
+                statusLabel_->setText("Erreur de décodage audio : " + message);
+            }, Qt::QueuedConnection);
+        }
+    });
+
+    statusLabel_->setText(paused
+        ? "Audio PCM prêt — en pause."
+        : "Décodage FFmpeg PCM — sortie audio Windows active.");
+}
+
+void MainWindow::stopAudioPipeline() {
+    stopRequested_.store(true);
+    if (pcmDevice_)
+        pcmDevice_->cancel();
+    if (audioSink_) {
+        audioSink_->stop();
+        delete audioSink_;
+        audioSink_ = nullptr;
+    }
+    if (audioThread_.joinable())
+        audioThread_.join();
+    pcmDevice_.reset();
+}
+
 void MainWindow::openFile() {
     const QString path = QFileDialog::getOpenFileName(
         this, "Ouvrir une vidéo", QString(),
-        "Fichiers vidéo (*.mp4 *.mkv *.avi *.mov *.wmv *.mpeg *.mpg *.m4v);;Tous les fichiers (*.*)");
-    if (path.isEmpty()) return;
+        "Fichiers vidéo (*.mp4 *.mkv *.avi *.mov *.wmv *.mpeg *.mpg *.m4v *.ts *.m2ts);;Tous les fichiers (*.*)");
+    if (path.isEmpty())
+        return;
 
+    stopAudioPipeline();
+    currentFile_ = path;
     player_->setSource(QUrl::fromLocalFile(path));
     player_->play();
+    startAudioPipeline(path, 0, false);
     playButton_->setText("Pause");
-    statusLabel_->setText("Lecture : " + path);
 }
 
 void MainWindow::togglePlayback() {
     if (player_->playbackState() == QMediaPlayer::PlayingState) {
         player_->pause();
+        if (audioSink_)
+            audioSink_->suspend();
         playButton_->setText("Lire");
     } else {
         player_->play();
+        if (audioSink_)
+            audioSink_->resume();
+        else if (!currentFile_.isEmpty())
+            startAudioPipeline(currentFile_, player_->position(), false);
         playButton_->setText("Pause");
     }
 }
 
 void MainWindow::stopPlayback() {
     player_->stop();
+    stopAudioPipeline();
     playButton_->setText("Lire");
 }
 
 void MainWindow::updatePosition(qint64 position) {
-    if (!userSeeking_) timeline_->setValue(static_cast<int>(position));
+    if (!userSeeking_)
+        timeline_->setValue(static_cast<int>(position));
 }
 
 void MainWindow::updateDuration(qint64 duration) {
@@ -143,7 +255,10 @@ void MainWindow::updateDuration(qint64 duration) {
 }
 
 void MainWindow::seek(int value) {
+    const bool paused = player_->playbackState() != QMediaPlayer::PlayingState;
     player_->setPosition(static_cast<qint64>(value));
+    if (!currentFile_.isEmpty())
+        startAudioPipeline(currentFile_, static_cast<qint64>(value), paused);
 }
 
 void MainWindow::updateStatus() {
