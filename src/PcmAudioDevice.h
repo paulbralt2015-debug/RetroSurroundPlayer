@@ -16,7 +16,7 @@ public:
     void cancel();
     void finish();
     bool waitForBufferedData(std::size_t minimumBytes, unsigned long timeoutMs);
-    void reset();
+    void resetBuffer();
 
 protected:
     qint64 readData(char* data, qint64 maxSize) override;
