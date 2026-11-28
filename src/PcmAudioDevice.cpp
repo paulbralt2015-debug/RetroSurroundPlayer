@@ -19,11 +19,17 @@ bool PcmAudioDevice::start() {
     return open(QIODevice::ReadOnly);
 }
 
+void PcmAudioDevice::setChannelCount(int channels) {
+    QMutexLocker lock(&mutex_);
+    if (channels >= 1 && channels <= 8 && used_ == 0)
+        channelCount_ = channels;
+}
+
 bool PcmAudioDevice::writePcm(const float* samples, std::size_t frames, int channels) {
-    if (!samples || channels != 2)
+    if (!samples || channels != channelCount_ || channels < 1 || channels > 8)
         return false;
 
-    const std::size_t sampleCount = frames * 2U;
+    const std::size_t sampleCount = frames * static_cast<std::size_t>(channels);
     std::size_t offset = 0;
     QMutexLocker lock(&mutex_);
 
