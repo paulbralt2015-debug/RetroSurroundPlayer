@@ -64,7 +64,9 @@ void MatrixSurroundDecoder::process(const float* stereo, std::size_t frames, flo
         float rearLeft = 0.0f;
         float rearRight = 0.0f;
         if (mode_ == Mode::ProLogicI) {
-            const float monoRear = hpLeft * 0.65f;
+            const float delayed = delayLeft_[delayPosition_];
+            delayLeft_[delayPosition_] = hpLeft;
+            const float monoRear = delayed * 0.65f;
             rearLeft = monoRear;
             rearRight = monoRear;
         } else {
