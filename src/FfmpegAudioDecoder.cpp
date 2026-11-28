@@ -35,7 +35,7 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
                                     std::int64_t startPositionMs,
                                     std::string* errorMessage) {
     if (filePath.empty() || !onPcm || outputSampleRate <= 0 ||
-        outputChannels <= 0 || outputChannels > 8 || startPositionMs < 0)
+        outputChannels < 0 || outputChannels > 8 || startPositionMs < 0)
         return fail(errorMessage, "Paramètres de décodage audio invalides.");
 
     AVFormatContext* format = nullptr;
@@ -100,8 +100,12 @@ bool FfmpegAudioDecoder::decodeFile(const std::string& filePath,
     if (codec->ch_layout.nb_channels <= 0) {
         av_channel_layout_default(&codec->ch_layout, 2);
     }
-    av_channel_layout_default(&outputLayout, outputChannels);
-    result = 0;
+    if (outputChannels == 0)
+        result = av_channel_layout_copy(&outputLayout, &codec->ch_layout);
+    else {
+        av_channel_layout_default(&outputLayout, outputChannels);
+        result = 0;
+    }
     if (result < 0) {
         cleanup();
         return fail(errorMessage, "Disposition des canaux audio invalide.");
