@@ -2,7 +2,7 @@
 
 #include "DynamicRangeProcessor.h"
 
-#include <cstddef>
+#include <cstddef>\n#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -17,6 +17,6 @@ public:
                            DynamicRangeProfile dynamicsProfile = DynamicRangeProfile::Full,
                            int outputSampleRate = 48000,
                            int outputChannels = 2,
-                           qint64 startPositionMs = 0,
+                           std::int64_t startPositionMs = 0,
                            std::string* errorMessage = nullptr);
 };
