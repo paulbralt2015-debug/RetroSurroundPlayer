@@ -179,7 +179,7 @@ struct SpdifOutput {
     std::string* error = nullptr;
 };
 
-int writeSpdif(void* opaque, std::uint8_t* buffer, int size) {
+int writeSpdif(void* opaque, const std::uint8_t* buffer, int size) {
     auto* output = static_cast<SpdifOutput*>(opaque);
     if (output->stopRequested->load())
         return AVERROR_EXIT;
